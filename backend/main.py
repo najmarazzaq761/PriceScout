@@ -3,8 +3,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from backend.config import settings
 from backend.schemas import SearchResponse, SortOption, StoreName
+from backend.services.aggregator import search_multiple_stores
 from backend.services.brightdata import BrightDataClient, BrightDataError
-from backend.services.normalizer import normalize_records
 
 app = FastAPI(
     title="PriceScout API",
@@ -42,7 +42,7 @@ async def search_products(
         default=None, description="Comma-separated store names"
     ),
 ) -> SearchResponse:
-    """Search products via Bright Data (Phase 2: single configured store)."""
+    """Search products concurrently across configured Bright Data store scrapers."""
     if not settings.BRIGHT_DATA_API_KEY:
         raise HTTPException(
             status_code=503,
@@ -56,29 +56,37 @@ async def search_products(
             detail="No store Dataset IDs are configured in backend/.env.",
         )
 
-    # Phase 2: query the first requested/configured store to verify end-to-end flow.
     requested_stores = (
         [s.strip() for s in stores.split(",") if s.strip()] if stores else []
     )
-    target_store: StoreName | None = None
-    for candidate in requested_stores:
-        if candidate in dataset_map:
-            target_store = candidate  # type: ignore[assignment]
-            break
-    if target_store is None:
-        target_store = next(iter(dataset_map.keys()))  # type: ignore[assignment]
 
-    dataset_id = dataset_map[target_store]
+    if requested_stores:
+        target_datasets: dict[StoreName, str] = {
+            store: dataset_map[store]  # type: ignore[index]
+            for store in requested_stores
+            if store in dataset_map
+        }
+        if not target_datasets:
+            raise HTTPException(
+                status_code=400,
+                detail="None of the requested stores are configured.",
+            )
+    else:
+        target_datasets = {
+            store: dataset_id  # type: ignore[misc]
+            for store, dataset_id in dataset_map.items()
+        }
 
     try:
-        raw_records = await brightdata_client.search_by_keyword(
-            dataset_id=dataset_id,
+        aggregated = await search_multiple_stores(
+            client=brightdata_client,
             keyword=q.strip(),
+            store_datasets=target_datasets,
         )
     except BrightDataError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
-    products = normalize_records(raw_records, store=target_store)
+    products = aggregated.products
     lowest_price = min((p.price for p in products), default=None)
 
     return SearchResponse(
@@ -87,7 +95,7 @@ async def search_products(
         pageSize=max(len(products), 1),
         totalResults=len(products),
         totalPages=1,
-        storesQueried=[target_store],
+        storesQueried=aggregated.stores_queried,
         lowestPrice=lowest_price,
         products=products,
         source="live",
