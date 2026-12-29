@@ -7,6 +7,30 @@ from backend.config import settings
 
 BRIGHT_DATA_BASE_URL = "https://api.brightdata.com/datasets/v3"
 
+# Per-store Bright Data discover_by query param, input key, and extra fields.
+STORE_SCRAPE_CONFIG: dict[str, dict[str, Any]] = {
+    "Amazon": {
+        "discover_by": "keyword",
+        "keyword_field": "keyword",
+        "extra_input": {},
+    },
+    "Walmart": {
+        "discover_by": "keyword",
+        "keyword_field": "keyword",
+        "extra_input": {"domain": "https://www.walmart.com/"},
+    },
+    "eBay": {
+        "discover_by": "keywords",
+        "keyword_field": "keywords",
+        "extra_input": {},
+    },
+    "TikTok Shop": {
+        "discover_by": "keyword",
+        "keyword_field": "keyword",
+        "extra_input": {"domain": "https://www.tiktok.com/shop"},
+    },
+}
+
 
 class BrightDataError(Exception):
     """Raised when a Bright Data API call fails or times out."""
@@ -47,9 +71,9 @@ class BrightDataClient:
     def __init__(
         self,
         api_key: str | None = None,
-        timeout_seconds: float = 45.0,
-        poll_interval_seconds: float = 2.0,
-        max_poll_attempts: int = 20,
+        timeout_seconds: float = 65.0,
+        poll_interval_seconds: float = 1.0,
+        max_poll_attempts: int = 60,
     ) -> None:
         self.api_key = api_key if api_key is not None else settings.BRIGHT_DATA_API_KEY
         self.timeout_seconds = timeout_seconds
@@ -99,7 +123,11 @@ class BrightDataClient:
         )
 
     async def search_by_keyword(
-        self, dataset_id: str, keyword: str
+        self,
+        dataset_id: str,
+        keyword: str,
+        store: str = "Amazon",
+        limit_per_input: int = 5,
     ) -> list[dict[str, Any]]:
         """Trigger a Bright Data keyword scrape and return raw product records."""
         if not self.api_key:
@@ -107,13 +135,24 @@ class BrightDataClient:
         if not dataset_id:
             raise BrightDataError("Dataset ID is missing.")
 
+        store_cfg = STORE_SCRAPE_CONFIG.get(
+            store,
+            {"discover_by": "keyword", "keyword_field": "keyword", "extra_input": {}},
+        )
         scrape_url = f"{BRIGHT_DATA_BASE_URL}/scrape"
         params = {
             "dataset_id": dataset_id,
             "notify": "false",
             "include_errors": "true",
+            "type": "discover_new",
+            "discover_by": store_cfg["discover_by"],
         }
-        payload = {"input": [{"keyword": keyword}]}
+        keyword_field = store_cfg["keyword_field"]
+        input_item = {keyword_field: keyword, **store_cfg["extra_input"]}
+        payload = {
+            "input": [input_item],
+            "limit_per_input": limit_per_input,
+        }
 
         async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
             try:
@@ -124,7 +163,10 @@ class BrightDataClient:
                     json=payload,
                 )
             except httpx.HTTPError as exc:
-                raise BrightDataError(f"Network error calling Bright Data: {exc}") from exc
+                detail = str(exc) or type(exc).__name__
+                raise BrightDataError(
+                    f"Network error calling Bright Data ({type(exc).__name__}): {detail}"
+                ) from exc
 
             if response.status_code == 200:
                 return _parse_response_records(response)

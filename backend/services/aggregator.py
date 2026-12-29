@@ -20,11 +20,17 @@ async def search_multiple_stores(
     client: BrightDataClient,
     keyword: str,
     store_datasets: dict[StoreName, str],
+    per_store_timeout: float = 65.0,
 ) -> AggregatedSearchResult:
     """Query multiple store scrapers concurrently and merge normalized results."""
     stores: list[StoreName] = list(store_datasets.keys())
     tasks = [
-        client.search_by_keyword(dataset_id=store_datasets[store], keyword=keyword)
+        asyncio.wait_for(
+            client.search_by_keyword(
+                dataset_id=store_datasets[store], keyword=keyword, store=store
+            ),
+            timeout=per_store_timeout,
+        )
         for store in stores
     ]
 
@@ -35,8 +41,13 @@ async def search_multiple_stores(
 
     for store, result in zip(stores, results):
         if isinstance(result, BaseException):
-            logger.warning("Store scrape failed for %s: %s", store, result)
-            store_errors[store] = str(result)
+            reason = (
+                f"Timed out after {per_store_timeout}s"
+                if isinstance(result, asyncio.TimeoutError)
+                else str(result)
+            )
+            logger.warning("Store scrape failed for %s: %s", store, reason)
+            store_errors[store] = reason
             continue
 
         normalized = normalize_records(result, store=store)
