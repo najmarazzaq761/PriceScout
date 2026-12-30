@@ -15,6 +15,9 @@ class Settings:
     EBAY_DATASET_ID: str = os.getenv("EBAY_DATASET_ID", "").strip()
     TIKTOK_DATASET_ID: str = os.getenv("TIKTOK_DATASET_ID", "").strip()
 
+    SERPAPI_API_KEY: str = os.getenv("SERPAPI_API_KEY", "").strip()
+    REFERRAL_SOURCE: str = os.getenv("REFERRAL_SOURCE", "pricescout").strip() or "pricescout"
+
     CORS_ORIGINS: list[str] = [
         origin.strip()
         for origin in os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",")

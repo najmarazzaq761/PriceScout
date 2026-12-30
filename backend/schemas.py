@@ -1,7 +1,7 @@
 from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
-StoreName = Literal["Amazon", "Walmart", "eBay", "TikTok Shop"]
+StoreName = str
 SortOption = Literal["price_asc", "price_desc", "rating_desc", "relevance"]
 ConditionType = Literal["New", "Refurbished", "Used"]
 

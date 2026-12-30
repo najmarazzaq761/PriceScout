@@ -71,14 +71,65 @@ class BrightDataClient:
     def __init__(
         self,
         api_key: str | None = None,
-        timeout_seconds: float = 65.0,
-        poll_interval_seconds: float = 1.0,
-        max_poll_attempts: int = 60,
+        timeout_seconds: float = 30.0,
+        poll_interval_seconds: float = 2.0,
+        max_poll_attempts: int = 55,
+        max_retries: int = 2,
     ) -> None:
         self.api_key = api_key if api_key is not None else settings.BRIGHT_DATA_API_KEY
         self.timeout_seconds = timeout_seconds
         self.poll_interval_seconds = poll_interval_seconds
         self.max_poll_attempts = max_poll_attempts
+        self.max_retries = max_retries
+        self._client: httpx.AsyncClient | None = None
+
+    def _get_client(self) -> httpx.AsyncClient:
+        """Lazily create and reuse a pooled HTTPX AsyncClient."""
+        if self._client is None or self._client.is_closed:
+            self._client = httpx.AsyncClient(
+                timeout=self.timeout_seconds,
+                limits=httpx.Limits(
+                    max_connections=20,
+                    max_keepalive_connections=10,
+                ),
+            )
+        return self._client
+
+    async def aclose(self) -> None:
+        """Close the shared HTTPX connection pool."""
+        if self._client is not None and not self._client.is_closed:
+            await self._client.aclose()
+            self._client = None
+
+    async def _request_with_retry(
+        self,
+        client: httpx.AsyncClient,
+        method: str,
+        url: str,
+        **kwargs: Any,
+    ) -> httpx.Response:
+        """Execute an HTTP request with exponential backoff on transient failures."""
+        retryable_statuses = {429, 500, 502, 503, 504}
+        last_exc: Exception | None = None
+
+        for attempt in range(self.max_retries + 1):
+            try:
+                response = await client.request(method, url, **kwargs)
+                if response.status_code not in retryable_statuses or attempt == self.max_retries:
+                    return response
+            except httpx.HTTPError as exc:
+                last_exc = exc
+                if attempt == self.max_retries:
+                    detail = str(exc) or type(exc).__name__
+                    raise BrightDataError(
+                        f"Network error calling Bright Data ({type(exc).__name__}): {detail}"
+                    ) from exc
+
+            await asyncio.sleep(1.0 * (2**attempt))
+
+        if last_exc is not None:
+            raise BrightDataError(str(last_exc)) from last_exc
+        raise BrightDataError("Unexpected retry loop exit.")
 
     def _headers(self) -> dict[str, str]:
         return {
@@ -94,7 +145,9 @@ class BrightDataClient:
         snapshot_url = f"{BRIGHT_DATA_BASE_URL}/snapshot/{snapshot_id}"
 
         for _ in range(self.max_poll_attempts):
-            progress_res = await client.get(progress_url, headers=self._headers())
+            progress_res = await self._request_with_retry(
+                client, "GET", progress_url, headers=self._headers()
+            )
             if progress_res.status_code >= 400:
                 raise BrightDataError(
                     f"Snapshot progress check failed ({progress_res.status_code})"
@@ -102,7 +155,9 @@ class BrightDataClient:
 
             status = progress_res.json().get("status")
             if status == "ready":
-                data_res = await client.get(
+                data_res = await self._request_with_retry(
+                    client,
+                    "GET",
                     snapshot_url,
                     params={"format": "json"},
                     headers=self._headers(),
@@ -127,7 +182,7 @@ class BrightDataClient:
         dataset_id: str,
         keyword: str,
         store: str = "Amazon",
-        limit_per_input: int = 5,
+        limit_per_input: int = 15,
     ) -> list[dict[str, Any]]:
         """Trigger a Bright Data keyword scrape and return raw product records."""
         if not self.api_key:
@@ -139,7 +194,7 @@ class BrightDataClient:
             store,
             {"discover_by": "keyword", "keyword_field": "keyword", "extra_input": {}},
         )
-        scrape_url = f"{BRIGHT_DATA_BASE_URL}/scrape"
+        trigger_url = f"{BRIGHT_DATA_BASE_URL}/trigger"
         params = {
             "dataset_id": dataset_id,
             "notify": "false",
@@ -154,29 +209,22 @@ class BrightDataClient:
             "limit_per_input": limit_per_input,
         }
 
-        async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
-            try:
-                response = await client.post(
-                    scrape_url,
-                    params=params,
-                    headers=self._headers(),
-                    json=payload,
-                )
-            except httpx.HTTPError as exc:
-                detail = str(exc) or type(exc).__name__
-                raise BrightDataError(
-                    f"Network error calling Bright Data ({type(exc).__name__}): {detail}"
-                ) from exc
+        client = self._get_client()
+        response = await self._request_with_retry(
+            client,
+            "POST",
+            trigger_url,
+            params=params,
+            headers=self._headers(),
+            json=payload,
+        )
 
-            if response.status_code == 200:
-                return _parse_response_records(response)
+        if response.status_code in (200, 202):
+            body = response.json()
+            if isinstance(body, dict) and body.get("snapshot_id"):
+                return await self._poll_snapshot(client, body["snapshot_id"])
+            return _parse_response_records(response)
 
-            if response.status_code == 202:
-                snapshot_id = response.json().get("snapshot_id")
-                if not snapshot_id:
-                    raise BrightDataError("Bright Data returned 202 without snapshot_id.")
-                return await self._poll_snapshot(client, snapshot_id)
-
-            raise BrightDataError(
-                f"Bright Data API error ({response.status_code}): {response.text[:300]}"
-            )
+        raise BrightDataError(
+            f"Bright Data API error ({response.status_code}): {response.text[:300]}"
+        )
