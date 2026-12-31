@@ -13,6 +13,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import RedirectResponse, StreamingResponse
+from pydantic import BaseModel
 
 from backend.config import settings
 from backend.schemas import Product, SearchResponse, SortOption, StoreName
@@ -24,6 +25,7 @@ from backend.services.aggregator import (
 from backend.services.analytics import build_referral_url, get_click_stats, record_click
 from backend.services.brightdata import BrightDataClient, BrightDataError
 from backend.services.cache import SearchCache
+from backend.services.paddle import PaddleClient, PaddleError
 from backend.services.processor import (
     deduplicate_products,
     filter_products,
@@ -34,6 +36,7 @@ from backend.services.serpapi_client import SerpApiClient, SerpApiError
 
 brightdata_client = BrightDataClient()
 serpapi_client = SerpApiClient()
+paddle_client = PaddleClient()
 search_cache = SearchCache(ttl_seconds=300)
 
 
@@ -42,6 +45,7 @@ async def lifespan(_: FastAPI):
     yield
     await brightdata_client.aclose()
     await serpapi_client.aclose()
+    await paddle_client.aclose()
 
 
 app = FastAPI(
@@ -68,6 +72,7 @@ def health_check() -> dict:
         "status": "ok",
         "brightDataConfigured": bool(settings.BRIGHT_DATA_API_KEY),
         "serpApiConfigured": bool(settings.SERPAPI_API_KEY),
+        "paddleConfigured": bool(settings.PADDLE_API_KEY and settings.PADDLE_PRICE_ID),
         "configuredStores": list(settings.dataset_map.keys()),
     }
 
@@ -364,3 +369,29 @@ def track_and_redirect(
 def analytics_clicks() -> dict:
     """Return outbound referral click statistics."""
     return get_click_stats()
+
+
+class CreateTransactionRequest(BaseModel):
+    customerEmail: str | None = None
+
+
+@app.post("/api/payments/create-transaction")
+async def create_paddle_transaction(
+    body: CreateTransactionRequest | None = None,
+) -> dict:
+    """Create a $1 Paddle Sandbox transaction and return transactionId."""
+    try:
+        return await paddle_client.create_transaction(
+            customer_email=body.customerEmail if body else None
+        )
+    except PaddleError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.get("/api/payments/status/{transaction_id}")
+async def get_paddle_transaction_status(transaction_id: str) -> dict:
+    """Check Paddle Sandbox transaction status and return paid flag."""
+    try:
+        return await paddle_client.get_transaction_status(transaction_id)
+    except PaddleError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc

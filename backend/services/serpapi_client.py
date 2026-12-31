@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 from typing import Any
 import httpx
@@ -142,36 +143,47 @@ class SerpApiClient:
             raise SerpApiError(f"SerpApi error: {data['error']}")
         return data
 
+    @staticmethod
+    def _build_query_variants(keyword: str) -> list[str]:
+        """Build 1 related shopping query to run concurrently with the main query."""
+        lower = keyword.lower()
+        if not lower.startswith("buy "):
+            return [f"buy {keyword}"]
+        return [f"{keyword} deal"]
+
     async def search_google_shopping(
-        self, keyword: str, num: int = 100, target_count: int = 50
+        self, keyword: str, num: int = 40
     ) -> list[Product]:
-        """Fetch and normalize Google Shopping results via SerpApi (up to target_count)."""
+        """Fetch and normalize Google Shopping results via SerpApi in a single parallel round-trip."""
         if not self.api_key:
             raise SerpApiError("SERPAPI_API_KEY is not configured in backend/.env.")
 
-        first_data = await self._fetch_url(
-            SERPAPI_BASE_URL,
-            params={
-                "engine": "google_shopping",
-                "q": keyword,
-                "api_key": self.api_key,
-                "gl": "us",
-                "hl": "en",
-                "num": num,
-            },
-        )
-        products = self._parse_items(first_data)
+        queries = [keyword, *self._build_query_variants(keyword)]
+        tasks = [
+            self._fetch_url(
+                SERPAPI_BASE_URL,
+                params={
+                    "engine": "google_shopping",
+                    "q": q,
+                    "api_key": self.api_key,
+                    "gl": "us",
+                    "hl": "en",
+                    "num": num,
+                },
+            )
+            for q in queries
+        ]
 
-        # Google Shopping ignores `start`; follow `serpapi_pagination.next` if provided.
-        pagination = first_data.get("serpapi_pagination") or {}
-        next_url = pagination.get("next")
-        if len(products) < target_count and isinstance(next_url, str) and next_url:
-            try:
-                second_data = await self._fetch_url(
-                    next_url, params={"api_key": self.api_key}
-                )
-                products.extend(self._parse_items(second_data))
-            except SerpApiError:
-                pass
+        responses = await asyncio.gather(*tasks, return_exceptions=True)
+
+        # Raise if the primary query failed with a SerpApiError and no fallback succeeded
+        primary = responses[0]
+        products: list[Product] = []
+        for resp in responses:
+            if isinstance(resp, dict):
+                products.extend(self._parse_items(resp))
+
+        if not products and isinstance(primary, SerpApiError):
+            raise primary
 
         return products

@@ -18,6 +18,12 @@ class Settings:
     SERPAPI_API_KEY: str = os.getenv("SERPAPI_API_KEY", "").strip()
     REFERRAL_SOURCE: str = os.getenv("REFERRAL_SOURCE", "pricescout").strip() or "pricescout"
 
+    PADDLE_API_KEY: str = os.getenv("PADDLE_API_KEY", "").strip()
+    PADDLE_PRICE_ID: str = os.getenv("PADDLE_PRICE_ID", "").strip()
+    PADDLE_API_BASE_URL: str = os.getenv(
+        "PADDLE_API_BASE_URL", "https://sandbox-api.paddle.com"
+    ).strip()
+
     CORS_ORIGINS: list[str] = [
         origin.strip()
         for origin in os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",")
