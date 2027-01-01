@@ -1,13 +1,22 @@
 from contextlib import asynccontextmanager
+import importlib.util
 import json
+import os
 from pathlib import Path
 import sys
+import types
 
-# Allow running either from project root (`uvicorn backend.main:app`)
-# or from inside `backend/` (`uvicorn main:app`).
-_ROOT_DIR = str(Path(__file__).resolve().parent.parent)
+# Allow running from project root (`uvicorn backend.main:app`), from `backend/`,
+# or in containers where `backend/` itself is copied to `/app` (`python main.py`).
+_HERE = Path(__file__).resolve().parent
+_ROOT_DIR = str(_HERE.parent)
 if _ROOT_DIR not in sys.path:
     sys.path.insert(0, _ROOT_DIR)
+
+if importlib.util.find_spec("backend") is None:
+    _pkg = types.ModuleType("backend")
+    _pkg.__path__ = [str(_HERE)]
+    sys.modules["backend"] = _pkg
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -395,3 +404,10 @@ async def get_paddle_transaction_status(transaction_id: str) -> dict:
         return await paddle_client.get_transaction_status(transaction_id)
     except PaddleError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    port = int(os.getenv("PORT", "8000"))
+    uvicorn.run(app, host="0.0.0.0", port=port)
