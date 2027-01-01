@@ -74,6 +74,12 @@ app.add_middleware(
 )
 
 
+@app.get("/")
+def root() -> dict:
+    """Root endpoint for platform health checks."""
+    return {"status": "ok", "service": "PriceScout API"}
+
+
 @app.get("/health")
 def health_check() -> dict:
     """Report backend readiness and which store scrapers are configured."""
