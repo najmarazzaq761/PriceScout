@@ -212,11 +212,12 @@ export function getTrackedProductUrl(
   query: string,
   isLive: boolean
 ): string {
-  if (!isLive) {
+  if (!isLive || !product.redirectSig) {
     return product.productUrl;
   }
   const url = new URL("/api/go", API_BASE_URL);
   url.searchParams.set("url", product.productUrl);
+  url.searchParams.set("sig", product.redirectSig);
   url.searchParams.set("store", product.store);
   url.searchParams.set("product_id", product.id);
   url.searchParams.set("title", product.title.slice(0, 120));

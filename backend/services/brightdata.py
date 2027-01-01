@@ -1,10 +1,12 @@
 import asyncio
 import json
+import logging
 from typing import Any
 import httpx
 
 from backend.config import settings
 
+logger = logging.getLogger(__name__)
 BRIGHT_DATA_BASE_URL = "https://api.brightdata.com/datasets/v3"
 
 # Per-store Bright Data discover_by query param, input key, and extra fields.
@@ -225,6 +227,12 @@ class BrightDataClient:
                 return await self._poll_snapshot(client, body["snapshot_id"])
             return _parse_response_records(response)
 
+        logger.warning(
+            "Bright Data API error (%s) for store=%s: %s",
+            response.status_code,
+            store,
+            response.text[:300],
+        )
         raise BrightDataError(
-            f"Bright Data API error ({response.status_code}): {response.text[:300]}"
+            f"Bright Data upstream error ({response.status_code})."
         )

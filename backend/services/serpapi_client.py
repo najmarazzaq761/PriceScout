@@ -1,5 +1,7 @@
 import asyncio
 import hashlib
+import logging
+import re
 from typing import Any
 import httpx
 
@@ -13,6 +15,7 @@ from backend.services.normalizer import (
     _parse_rating,
 )
 
+logger = logging.getLogger(__name__)
 SERPAPI_BASE_URL = "https://serpapi.com/search.json"
 
 
@@ -128,15 +131,24 @@ class SerpApiClient:
         try:
             response = await client.get(url, params=params)
         except httpx.HTTPError as exc:
-            detail = str(exc) or type(exc).__name__
+            detail = re.sub(
+                r"api_key=[^&\s\"']+",
+                "api_key=***",
+                str(exc) or type(exc).__name__,
+            )
+            logger.warning("SerpApi network error (%s): %s", type(exc).__name__, detail)
             raise SerpApiError(
-                f"Network error calling SerpApi ({type(exc).__name__}): {detail}"
+                f"Network error calling SerpApi ({type(exc).__name__})."
             ) from exc
 
         if response.status_code >= 400:
-            raise SerpApiError(
-                f"SerpApi error ({response.status_code}): {response.text[:300]}"
+            sanitized_body = re.sub(r"api_key=[^&\s\"']+", "api_key=***", response.text[:300])
+            logger.warning(
+                "SerpApi upstream error (%s): %s",
+                response.status_code,
+                sanitized_body,
             )
+            raise SerpApiError(f"SerpApi upstream error ({response.status_code}).")
 
         data = response.json()
         if isinstance(data, dict) and data.get("error"):

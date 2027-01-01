@@ -1,5 +1,6 @@
 from contextlib import closing
 from datetime import datetime, timezone
+import logging
 from pathlib import Path
 import sqlite3
 from typing import Any
@@ -7,6 +8,7 @@ import httpx
 
 from backend.config import settings
 
+logger = logging.getLogger(__name__)
 DB_PATH = Path(__file__).resolve().parent.parent / "clicks.db"
 
 
@@ -121,9 +123,12 @@ class PaddleClient:
             raise PaddleError(f"Network error calling Paddle: {detail}") from exc
 
         if response.status_code >= 400:
-            raise PaddleError(
-                f"Paddle API error ({response.status_code}): {response.text[:300]}"
+            logger.warning(
+                "Paddle create_transaction error (%s): %s",
+                response.status_code,
+                response.text[:300],
             )
+            raise PaddleError(f"Paddle payment service error ({response.status_code}).")
 
         data = response.json().get("data") or {}
         txn_id = data.get("id")
@@ -163,9 +168,12 @@ class PaddleClient:
             raise PaddleError(f"Network error calling Paddle: {detail}") from exc
 
         if response.status_code >= 400:
-            raise PaddleError(
-                f"Paddle API error ({response.status_code}): {response.text[:300]}"
+            logger.warning(
+                "Paddle create_transaction error (%s): %s",
+                response.status_code,
+                response.text[:300],
             )
+            raise PaddleError(f"Paddle payment service error ({response.status_code}).")
 
         data = response.json().get("data") or {}
         status = data.get("status", "unknown")

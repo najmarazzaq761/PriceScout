@@ -17,6 +17,7 @@ class Settings:
 
     SERPAPI_API_KEY: str = os.getenv("SERPAPI_API_KEY", "").strip()
     REFERRAL_SOURCE: str = os.getenv("REFERRAL_SOURCE", "pricescout").strip() or "pricescout"
+    REDIRECT_SIGNING_SECRET: str = os.getenv("REDIRECT_SIGNING_SECRET", "").strip()
 
     PADDLE_API_KEY: str = os.getenv("PADDLE_API_KEY", "").strip()
     PADDLE_PRICE_ID: str = os.getenv("PADDLE_PRICE_ID", "").strip()

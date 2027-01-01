@@ -1,10 +1,42 @@
 from contextlib import closing
 from datetime import datetime, timezone
+import hashlib
+import hmac
 from pathlib import Path
+import secrets
 import sqlite3
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
+from backend.config import settings
+
 DB_PATH = Path(__file__).resolve().parent.parent / "clicks.db"
+_FALLBACK_SECRET = secrets.token_hex(32)
+
+
+def _get_signing_key() -> bytes:
+    secret = (
+        settings.REDIRECT_SIGNING_SECRET
+        or settings.SERPAPI_API_KEY
+        or settings.BRIGHT_DATA_API_KEY
+        or settings.PADDLE_API_KEY
+        or _FALLBACK_SECRET
+    )
+    return secret.encode("utf-8")
+
+
+def sign_redirect_url(target_url: str) -> str:
+    """Create an HMAC-SHA256 signature for an outbound product URL."""
+    return hmac.new(
+        _get_signing_key(), target_url.strip().encode("utf-8"), hashlib.sha256
+    ).hexdigest()
+
+
+def verify_redirect_signature(target_url: str, sig: str | None) -> bool:
+    """Verify that an outbound redirect URL was issued by this backend."""
+    if not sig:
+        return False
+    expected = sign_redirect_url(target_url)
+    return hmac.compare_digest(expected, sig)
 
 
 def _get_conn() -> sqlite3.Connection:

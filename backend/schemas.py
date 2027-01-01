@@ -22,6 +22,7 @@ class Product(BaseModel):
     shipping: Optional[str] = None
     inStock: bool = True
     condition: Optional[ConditionType] = "New"
+    redirectSig: Optional[str] = None
 
 
 class SearchResponse(BaseModel):

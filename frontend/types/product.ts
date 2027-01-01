@@ -18,6 +18,7 @@ export interface Product {
   shipping?: string | null;
   inStock: boolean;
   condition?: "New" | "Refurbished" | "Used" | null;
+  redirectSig?: string | null;
 }
 
 export interface SearchResponse {

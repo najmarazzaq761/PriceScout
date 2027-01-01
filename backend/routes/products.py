@@ -10,6 +10,7 @@ from backend.services.aggregator import (
     search_multiple_stores,
     stream_multiple_stores,
 )
+from backend.services.analytics import sign_redirect_url
 from backend.services.brightdata import BrightDataError
 from backend.services.processor import (
     deduplicate_products,
@@ -83,6 +84,10 @@ def _build_search_response(
         page=page,
         page_size=page_size,
     )
+    signed_items = [
+        item.model_copy(update={"redirectSig": sign_redirect_url(item.productUrl)})
+        for item in page_items
+    ]
 
     return SearchResponse(
         query=query,
@@ -92,7 +97,7 @@ def _build_search_response(
         totalPages=total_pages,
         storesQueried=stores_queried,
         lowestPrice=lowest_price,
-        products=page_items,
+        products=signed_items,
         source="live",
     )
 
