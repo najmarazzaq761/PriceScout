@@ -28,7 +28,7 @@ function PriceComparisonContent() {
   const initialQuery = searchParams.get("q") ?? "Samsung S25";
 
   const [query, setQuery] = useState(initialQuery);
-  const [provider, setProvider] = useState<SearchProvider>("brightdata");
+  const [provider, setProvider] = useState<SearchProvider>("serp");
   const [selectedStores, setSelectedStores] = useState<StoreName[]>(ALL_STORES);
   const [sortBy, setSortBy] = useState<SortOption>("relevance");
   const [results, setResults] = useState<SearchResponse | null>(null);
