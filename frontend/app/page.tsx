@@ -130,11 +130,10 @@ function PriceComparisonContent() {
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 sm:px-6 lg:px-8">
         {/* Hero Search Section */}
         <section className="mb-8 text-center">
-          <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
-            Find the lowest price across{" "}
-            <span className="text-indigo-600">every store</span>
+          <h1 className="text-3xl font-extrabold tracking-tight text-indigo-600 sm:text-4xl">
+            Find the lowest price across every store
           </h1>
-          <p className="mx-auto mt-2.5 max-w-2xl text-sm text-slate-600 sm:text-base">
+          <p className="mx-auto mt-2.5 max-w-2xl text-sm text-white sm:text-base">
             Search once to compare real-time listings, ratings, and shipping
             options from Amazon, Walmart, eBay, and TikTok Shop.
           </p>
