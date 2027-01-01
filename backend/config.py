@@ -26,9 +26,15 @@ class Settings:
 
     CORS_ORIGINS: list[str] = [
         origin.strip()
-        for origin in os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",")
+        for origin in os.getenv(
+            "CORS_ORIGINS",
+            "https://price-scout-delta.vercel.app,http://localhost:3000,http://127.0.0.1:3000",
+        ).split(",")
         if origin.strip()
     ]
+    CORS_ORIGIN_REGEX: str = os.getenv(
+        "CORS_ORIGIN_REGEX", r"https://price-scout.*\.vercel\.app"
+    ).strip()
 
     @property
     def dataset_map(self) -> dict[str, str]:
